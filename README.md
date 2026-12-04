@@ -97,3 +97,9 @@ so read the skip count before treating a run as green. On Neon, branch the datab
 of provisioning `outreach_test`; the `clean_db` fixture truncates every application table, so
 never point the suite at a branch whose data you want to keep.
 [`docs/RUNNING.md`](docs/RUNNING.md) covers the three testing tiers in full.
+
+## Credits
+
+Okom was built by [Aashish Pahwa](https://github.com/aashishpahwa) and
+[Vedant Shinde](https://github.com/vedant-systems) at [Koso](https://koso.ai).
+The history before this public repository was squashed; Vedant wrote a large share of it.
