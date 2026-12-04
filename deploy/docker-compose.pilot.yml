@@ -1,0 +1,199 @@
+# Okom pilot on the shared Traefik host.
+#
+# Application images are published to GHCR by .github/workflows/release.yml and pulled on
+# the host; they are selected only through /opt/okom-pilot/.env. This file builds nothing
+# and publishes no host ports. See deploy/PILOT.md for the operator runbook.
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:?set POSTGRES_IMAGE}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - okom-pilot-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    labels:
+      - com.centurylinklabs.watchtower.enable=false
+
+  api:
+    image: ${API_IMAGE:?set API_IMAGE}
+    restart: unless-stopped
+    environment:
+      ENV: ${ENV:?set ENV}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      DB_POOL_MIN: ${DB_POOL_MIN:-2}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL}
+      BETTER_AUTH_JWKS_PATH: ${BETTER_AUTH_JWKS_PATH:-/.well-known/jwks.json}
+      BETTER_AUTH_ISSUER: ${BETTER_AUTH_ISSUER:-}
+      BETTER_AUTH_AUDIENCE: ${BETTER_AUTH_AUDIENCE:-}
+      JWKS_CACHE_SECONDS: ${JWKS_CACHE_SECONDS:-3600}
+      AUTH_DEV_MODE: ${AUTH_DEV_MODE:-false}
+      # Closed beta: workspace creation needs a redeemed invite code.
+      BETA_GATE_ENABLED: ${BETA_GATE_ENABLED:-true}
+      # Who may read the request list and mint codes at /admin, granted on sign-in. The API
+      # only: the worker never resolves a signed-in user.
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai_compatible}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_COMPATIBLE_PROVIDER: ${OPENAI_COMPATIBLE_PROVIDER:-}
+      OPENAI_COMPATIBLE_API_BASE: ${OPENAI_COMPATIBLE_API_BASE:-}
+      OPENAI_COMPATIBLE_API_KEY: ${OPENAI_COMPATIBLE_API_KEY:-}
+      OPENAI_COMPATIBLE_MODEL: ${OPENAI_COMPATIBLE_MODEL:-}
+      OPENAI_COMPATIBLE_INPUT_CREDITS_PER_1K: ${OPENAI_COMPATIBLE_INPUT_CREDITS_PER_1K:-}
+      OPENAI_COMPATIBLE_OUTPUT_CREDITS_PER_1K: ${OPENAI_COMPATIBLE_OUTPUT_CREDITS_PER_1K:-}
+      OPENAI_COMPATIBLE_FREE_MODEL: ${OPENAI_COMPATIBLE_FREE_MODEL:?set OPENAI_COMPATIBLE_FREE_MODEL}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      TOMBA_API_KEY: ${TOMBA_API_KEY:-}
+      TOMBA_SECRET: ${TOMBA_SECRET:-}
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      # Transactional mail (the invite code) through Brevo, from a sender Brevo has verified.
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      MAIL_FROM_EMAIL: ${MAIL_FROM_EMAIL:-hello@okom.ai}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Okom}
+      REOON_API_KEY: ${REOON_API_KEY:-}
+      SIGNUP_CREDIT_GRANT: ${SIGNUP_CREDIT_GRANT:-500000}
+      CREDIT_FLOOR: ${CREDIT_FLOOR:-0}
+      CAMPAIGN_COST_GRACE_CREDITS: ${CAMPAIGN_COST_GRACE_CREDITS:-50000}
+      CAMPAIGN_COST_CEILING_MULTIPLE: ${CAMPAIGN_COST_CEILING_MULTIPLE:-3.0}
+      CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS}
+      # Agent access (docs/AGENT_ACCESS.md): the OAuth issuer and the MCP resource are the
+      # public origin, the consent page is the SPA, and the MCP transport answers only to
+      # this host. The API refuses to build the MCP app in production without the last one.
+      PUBLIC_URL: ${PUBLIC_URL:-${APP_URL:?set APP_URL}}
+      PUBLIC_WEB_URL: ${APP_URL:?set APP_URL}
+      MCP_ALLOWED_HOSTS: ${PUBLIC_HOST:?set PUBLIC_HOST}
+    networks:
+      - okom-pilot-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    labels:
+      - com.centurylinklabs.watchtower.enable=false
+      - traefik.enable=true
+      - traefik.docker.network=${INTERNAL_NETWORK_NAME:?set INTERNAL_NETWORK_NAME}
+      - 'traefik.http.routers.okom-pilot-api.rule=Host(`${PUBLIC_HOST:?set PUBLIC_HOST}`) && PathPrefix(`/api`)'
+      - traefik.http.routers.okom-pilot-api.entrypoints=${TRAEFIK_HTTPS_ENTRYPOINT:?set TRAEFIK_HTTPS_ENTRYPOINT}
+      - traefik.http.routers.okom-pilot-api.tls.certresolver=${TRAEFIK_CERT_RESOLVER:?set TRAEFIK_CERT_RESOLVER}
+      - traefik.http.routers.okom-pilot-api.priority=100
+      - traefik.http.routers.okom-pilot-api.middlewares=okom-pilot-api-strip
+      - traefik.http.middlewares.okom-pilot-api-strip.stripprefix.prefixes=/api
+      - traefik.http.services.okom-pilot-api.loadbalancer.server.port=8000
+      # The agent door: /mcp, the OAuth endpoints and their discovery documents live at the
+      # origin root, so this router sends them to the same container with nothing stripped.
+      - 'traefik.http.routers.okom-pilot-mcp.rule=Host(`${PUBLIC_HOST:?set PUBLIC_HOST}`) && (PathPrefix(`/mcp`) || PathPrefix(`/oauth`) || PathPrefix(`/.well-known/oauth-`))'
+      - traefik.http.routers.okom-pilot-mcp.entrypoints=${TRAEFIK_HTTPS_ENTRYPOINT:?set TRAEFIK_HTTPS_ENTRYPOINT}
+      - traefik.http.routers.okom-pilot-mcp.tls.certresolver=${TRAEFIK_CERT_RESOLVER:?set TRAEFIK_CERT_RESOLVER}
+      - traefik.http.routers.okom-pilot-mcp.priority=110
+      - traefik.http.routers.okom-pilot-mcp.service=okom-pilot-api
+
+  worker:
+    image: ${API_IMAGE:?set API_IMAGE}
+    restart: unless-stopped
+    command: ["python", "-m", "worker"]
+    environment:
+      ENV: ${ENV:?set ENV}
+      DATABASE_URL: ${WORKER_DATABASE_URL:?set WORKER_DATABASE_URL}
+      DB_POOL_MIN: ${DB_POOL_MIN:-2}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL}
+      AUTH_DEV_MODE: ${AUTH_DEV_MODE:-false}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai_compatible}
+      # Credits every workspace an operator owns receives once per UTC day.
+      ADMIN_DAILY_CREDITS: ${ADMIN_DAILY_CREDITS:-1000000}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_COMPATIBLE_PROVIDER: ${OPENAI_COMPATIBLE_PROVIDER:-}
+      OPENAI_COMPATIBLE_API_BASE: ${OPENAI_COMPATIBLE_API_BASE:-}
+      OPENAI_COMPATIBLE_API_KEY: ${OPENAI_COMPATIBLE_API_KEY:-}
+      OPENAI_COMPATIBLE_MODEL: ${OPENAI_COMPATIBLE_MODEL:-}
+      OPENAI_COMPATIBLE_INPUT_CREDITS_PER_1K: ${OPENAI_COMPATIBLE_INPUT_CREDITS_PER_1K:-}
+      OPENAI_COMPATIBLE_OUTPUT_CREDITS_PER_1K: ${OPENAI_COMPATIBLE_OUTPUT_CREDITS_PER_1K:-}
+      OPENAI_COMPATIBLE_FREE_MODEL: ${OPENAI_COMPATIBLE_FREE_MODEL:?set OPENAI_COMPATIBLE_FREE_MODEL}
+      EMAIL_DRAFT_MAX_TOKENS: ${EMAIL_DRAFT_MAX_TOKENS:-4096}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      TOMBA_API_KEY: ${TOMBA_API_KEY:-}
+      TOMBA_SECRET: ${TOMBA_SECRET:-}
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      # Transactional mail (the invite code) through Brevo, from a sender Brevo has verified.
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      MAIL_FROM_EMAIL: ${MAIL_FROM_EMAIL:-hello@okom.ai}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Okom}
+      REOON_API_KEY: ${REOON_API_KEY:-}
+      CREDIT_FLOOR: ${CREDIT_FLOOR:-0}
+      CAMPAIGN_COST_GRACE_CREDITS: ${CAMPAIGN_COST_GRACE_CREDITS:-50000}
+      CAMPAIGN_COST_CEILING_MULTIPLE: ${CAMPAIGN_COST_CEILING_MULTIPLE:-3.0}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:-2.0}
+      WORKER_CLAIM_TTL_SECONDS: ${WORKER_CLAIM_TTL_SECONDS:-300}
+      # The invite email links to the SPA, not the API — same translation the api service
+      # does above.
+      PUBLIC_WEB_URL: ${APP_URL:?set APP_URL}
+    networks:
+      - okom-pilot-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    labels:
+      - com.centurylinklabs.watchtower.enable=false
+
+  web:
+    image: ${WEB_IMAGE:?set WEB_IMAGE}
+    restart: unless-stopped
+    networks:
+      - okom-pilot-internal
+    labels:
+      - com.centurylinklabs.watchtower.enable=false
+      - traefik.enable=true
+      - traefik.docker.network=${INTERNAL_NETWORK_NAME:?set INTERNAL_NETWORK_NAME}
+      - 'traefik.http.routers.okom-pilot-web.rule=Host(`${PUBLIC_HOST:?set PUBLIC_HOST}`)'
+      - traefik.http.routers.okom-pilot-web.entrypoints=${TRAEFIK_HTTPS_ENTRYPOINT:?set TRAEFIK_HTTPS_ENTRYPOINT}
+      - traefik.http.routers.okom-pilot-web.tls.certresolver=${TRAEFIK_CERT_RESOLVER:?set TRAEFIK_CERT_RESOLVER}
+      - traefik.http.routers.okom-pilot-web.priority=1
+      - traefik.http.services.okom-pilot-web.loadbalancer.server.port=80
+
+  migrate:
+    image: ${MIGRATE_IMAGE:?set MIGRATE_IMAGE}
+    profiles: ["migrate"]
+    restart: "no"
+    command: ["python", "scripts/migrate.py"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+    networks:
+      - okom-pilot-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    labels:
+      - com.centurylinklabs.watchtower.enable=false
+
+networks:
+  # The key is the network's Compose label: the network on the pilot host was created under
+  # this key, and Compose refuses to attach to a network whose label names a different key.
+  # Renaming it here means a fresh host creates the network with the same label, and the
+  # existing host adopts it without an override. See PILOT.md.
+  okom-pilot-internal:
+    name: ${INTERNAL_NETWORK_NAME:?set INTERNAL_NETWORK_NAME}
+    driver: bridge
+
+volumes:
+  postgres-data:
+    name: ${POSTGRES_VOLUME_NAME:?set POSTGRES_VOLUME_NAME}

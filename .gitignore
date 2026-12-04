@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+
+# Node
+node_modules/
+dist/
+dist-ssr/
+*.local
+.vite/
+*.tsbuildinfo
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+*.swp
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# Stray npm scaffolding: this is a Python monorepo at the root; the only Node
+# project is web/. A package.json here is always an accident.
+/package.json
+/package-lock.json
+
+# Design canvas. The .dc.html artboards and canvas.json are the source; the seeded page
+# beside them is a 2.5MB build artifact, re-created by the design skill from those files.
+design/**/*.html
+!design/**/*.dc.html

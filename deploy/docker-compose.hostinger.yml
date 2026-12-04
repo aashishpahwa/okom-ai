@@ -1,0 +1,153 @@
+# Okom for Hostinger's Docker Manager ("add project").
+#
+# The panel downloads a compose file and nothing else, so this file must be self-contained:
+# no `build:`, no bind mounts, no reference to a source tree. Images come from GHCR, built
+# by .github/workflows/release.yml.
+#
+# Paste this file's contents into the panel rather than pointing it at the GitHub URL --
+# the repository is private, so the panel's unauthenticated fetch would 404, and it looks
+# for docker-compose.yaml on `master` at the repo root regardless.
+#
+# Secrets go in the panel's Environment box, not in this file.
+#
+# Assumes the Traefik already on this host: network_mode host, exposedbydefault=false,
+# entrypoints web/websecure, letsencrypt HTTP-challenge resolver. Publishes no host ports,
+# and runs on its own network, so the other stacks on the box are unaffected.
+
+services:
+  api:
+    image: ${IMAGE_API:-ghcr.io/aashishpahwa/okom-api:latest}
+    restart: unless-stopped
+    environment:
+      ENV: production
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL}
+      BETTER_AUTH_JWKS_PATH: ${BETTER_AUTH_JWKS_PATH:-/.well-known/jwks.json}
+      # Closed beta: workspace creation needs a redeemed invite code.
+      BETA_GATE_ENABLED: ${BETA_GATE_ENABLED:-true}
+      # Who may read the request list and mint codes at /admin, granted on sign-in.
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_COMPATIBLE_PROVIDER: ${OPENAI_COMPATIBLE_PROVIDER:-}
+      OPENAI_COMPATIBLE_API_BASE: ${OPENAI_COMPATIBLE_API_BASE:-}
+      OPENAI_COMPATIBLE_API_KEY: ${OPENAI_COMPATIBLE_API_KEY:-}
+      OPENAI_COMPATIBLE_MODEL: ${OPENAI_COMPATIBLE_MODEL:-}
+      OPENAI_COMPATIBLE_INPUT_CREDITS_PER_1K: ${OPENAI_COMPATIBLE_INPUT_CREDITS_PER_1K:-}
+      OPENAI_COMPATIBLE_OUTPUT_CREDITS_PER_1K: ${OPENAI_COMPATIBLE_OUTPUT_CREDITS_PER_1K:-}
+      OPENAI_COMPATIBLE_FREE_MODEL: ${OPENAI_COMPATIBLE_FREE_MODEL:-false}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      TOMBA_API_KEY: ${TOMBA_API_KEY:-}
+      TOMBA_SECRET: ${TOMBA_SECRET:-}
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      # Transactional mail (the invite code) through Brevo, from a sender Brevo has verified.
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      MAIL_FROM_EMAIL: ${MAIL_FROM_EMAIL:-hello@okom.ai}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Okom}
+      REOON_API_KEY: ${REOON_API_KEY:-}
+      CORS_ORIGINS: ${PUBLIC_URL:?set PUBLIC_URL}
+      # Agent access: the OAuth issuer and the MCP resource are this origin, the consent
+      # page is the SPA on the same host, and the transport only answers to this host.
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL}
+      PUBLIC_WEB_URL: ${PUBLIC_URL:?set PUBLIC_URL}
+      MCP_ALLOWED_HOSTS: ${PUBLIC_HOST:?set PUBLIC_HOST}
+    networks: [okom]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=okom
+      - traefik.http.routers.okom-api.rule=Host(`${PUBLIC_HOST:?set PUBLIC_HOST}`) && PathPrefix(`/api`)
+      - traefik.http.routers.okom-api.entrypoints=websecure
+      - traefik.http.routers.okom-api.tls.certresolver=letsencrypt
+      # Above the SPA router, whose rule matches every path on this host.
+      - traefik.http.routers.okom-api.priority=100
+      - traefik.http.routers.okom-api.middlewares=okom-api-strip
+      # The API serves /health, /me, /workspaces/... with no prefix of its own.
+      - traefik.http.middlewares.okom-api-strip.stripprefix.prefixes=/api
+      - traefik.http.services.okom-api.loadbalancer.server.port=8000
+      # The agent door: the MCP server, the OAuth endpoints and their discovery documents
+      # live at the origin root (RFC 8414 and RFC 9728 say so), so a second router sends
+      # them to the same container with nothing stripped. See docs/AGENT_ACCESS.md.
+      - traefik.http.routers.okom-mcp.rule=Host(`${PUBLIC_HOST:?set PUBLIC_HOST}`) && (PathPrefix(`/mcp`) || PathPrefix(`/oauth`) || PathPrefix(`/.well-known/oauth-`))
+      - traefik.http.routers.okom-mcp.entrypoints=websecure
+      - traefik.http.routers.okom-mcp.tls.certresolver=letsencrypt
+      - traefik.http.routers.okom-mcp.priority=110
+      - traefik.http.routers.okom-mcp.service=okom-api
+
+  worker:
+    image: ${IMAGE_API:-ghcr.io/aashishpahwa/okom-api:latest}
+    restart: unless-stopped
+    command: ["python", "-m", "worker"]
+    environment:
+      ENV: production
+      # Direct (non-pooled) Neon endpoint: the worker holds transactions longer than the
+      # pooler's transaction mode handles well.
+      DATABASE_URL: ${WORKER_DATABASE_URL:-${DATABASE_URL}}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      # Credits every workspace an operator owns receives once per UTC day.
+      ADMIN_DAILY_CREDITS: ${ADMIN_DAILY_CREDITS:-1000000}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_COMPATIBLE_PROVIDER: ${OPENAI_COMPATIBLE_PROVIDER:-}
+      OPENAI_COMPATIBLE_API_BASE: ${OPENAI_COMPATIBLE_API_BASE:-}
+      OPENAI_COMPATIBLE_API_KEY: ${OPENAI_COMPATIBLE_API_KEY:-}
+      OPENAI_COMPATIBLE_MODEL: ${OPENAI_COMPATIBLE_MODEL:-}
+      OPENAI_COMPATIBLE_INPUT_CREDITS_PER_1K: ${OPENAI_COMPATIBLE_INPUT_CREDITS_PER_1K:-}
+      OPENAI_COMPATIBLE_OUTPUT_CREDITS_PER_1K: ${OPENAI_COMPATIBLE_OUTPUT_CREDITS_PER_1K:-}
+      OPENAI_COMPATIBLE_FREE_MODEL: ${OPENAI_COMPATIBLE_FREE_MODEL:-false}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      TOMBA_API_KEY: ${TOMBA_API_KEY:-}
+      TOMBA_SECRET: ${TOMBA_SECRET:-}
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      # Transactional mail (the invite code) through Brevo, from a sender Brevo has verified.
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      MAIL_FROM_EMAIL: ${MAIL_FROM_EMAIL:-hello@okom.ai}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Okom}
+      REOON_API_KEY: ${REOON_API_KEY:-}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      # The invite email links to the SPA, not the API.
+      PUBLIC_WEB_URL: ${PUBLIC_URL:?set PUBLIC_URL}
+    networks: [okom]
+    # No Traefik labels: the worker takes no inbound traffic.
+
+  web:
+    image: ${IMAGE_WEB:-ghcr.io/aashishpahwa/okom-web:latest}
+    restart: unless-stopped
+    networks: [okom]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=okom
+      - traefik.http.routers.okom-web.rule=Host(`${PUBLIC_HOST:?set PUBLIC_HOST}`)
+      - traefik.http.routers.okom-web.entrypoints=websecure
+      - traefik.http.routers.okom-web.tls.certresolver=letsencrypt
+      - traefik.http.routers.okom-web.priority=1
+      - traefik.http.services.okom-web.loadbalancer.server.port=80
+
+  # One-shot. Never runs on `up` -- an app container racing another to migrate is how a
+  # half-applied schema happens. Run it deliberately:
+  #   docker compose -p okom --profile migrate run --rm migrate
+  # Uses the HTTPS runner because the image carries no psql client.
+  migrate:
+    image: ${IMAGE_API:-ghcr.io/aashishpahwa/okom-api:latest}
+    profiles: [migrate]
+    restart: "no"
+    # $$ escapes Compose's own substitution so the shell inside the container expands it.
+    # Passing the URL as a literal argv would print the database password in `docker ps`
+    # and `docker inspect`; reading it from the environment keeps it out of both.
+    command: ["sh", "-c", "python scripts/migrate_http.py \"$$DATABASE_URL\""]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+    networks: [okom]
+
+networks:
+  okom:
+    name: okom

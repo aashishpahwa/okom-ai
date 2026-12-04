@@ -1,0 +1,345 @@
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&family=Instrument+Serif:ital@0;1&family=Space+Mono:wght@400;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+  Okom by Koso: the palette, once, as custom properties.
+
+  Warm cream paper, deep green-black ink, and two accents at the same lightness and
+  chroma, lime and periwinkle, with a peach for the rare third. Type is Bricolage
+  Grotesque for everything that speaks, Instrument Serif italic for the one line per
+  screen that is allowed to be lyrical, and Space Mono for labels, ordinals and anything
+  the machine says (node kinds, counts, codes).
+
+  Every component asks for `--surface` and never for a specific hex, which is why a
+  rebrand is a change to this file and not to every screen.
+*/
+:root {
+  color-scheme: light;
+
+  --ink-rgb: 15 31 26; /* #0f1f1a */
+  --canvas-rgb: 245 242 234; /* #f5f2ea */
+
+  --canvas: #f5f2ea;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-hover: rgb(var(--ink-rgb) / 0.05);
+  --surface-sunken: #faf8f2;
+
+  --line: rgb(var(--ink-rgb) / 0.12);
+  --line-strong: rgb(var(--ink-rgb) / 0.24);
+  --grid: rgb(var(--ink-rgb) / 0.06);
+
+  --ink: #0f1f1a;
+  --ink-muted: #3a5a4c;
+  --ink-subtle: #6b7570;
+
+  /* The interactive tone is ink: a primary button is cream on ink. */
+  --brand: #0f1f1a;
+  --brand-hover: #1c3129;
+  --brand-ink: #f5f2ea;
+  --brand-soft: rgb(var(--ink-rgb) / 0.08);
+
+  /* The accents. Never for body text; for chips, highlights, and one card at a time. */
+  --lime: #c9f558;
+  --lime-soft: #e3ff9c;
+  --peri: #c6c9ff;
+  --peri-soft: #dcdcff;
+  --peach: #ffb08a;
+
+  /* Functional status. */
+  --positive: #2f9e63;
+  --positive-soft: rgb(47 158 99 / 0.14);
+  --caution: #b07d00;
+  --caution-soft: rgb(176 125 0 / 0.14);
+  --critical: #d64545;
+  --critical-soft: rgb(214 69 69 / 0.12);
+  --info: #0f1f1a;
+  --info-soft: rgb(var(--ink-rgb) / 0.06);
+
+  --shadow-subtle: 0 1px 2px rgb(15 31 26 / 0.06);
+  --shadow-raised: 0 8px 24px -12px rgb(15 31 26 / 0.18);
+  --shadow-overlay: 0 24px 60px -24px rgb(15 31 26 / 0.35);
+
+  --skeleton: linear-gradient(90deg, #ece9e0 25%, #f5f2ea 50%, #ece9e0 75%);
+}
+
+@layer base {
+  /* The app shell sizes itself with h-screen; the public pages are taller than the
+     viewport and must be free to grow, so body and root get a minimum, not a height. */
+  html {
+    height: 100%;
+    scroll-behavior: smooth;
+  }
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+    /* Tabular numerals so a metric that ticks up does not shift its neighbours. */
+    font-variant-numeric: tabular-nums;
+  }
+
+  /*
+    Focus rings only for keyboard users. A visible ring on every mouse click reads as a
+    rendering bug; no ring at all makes the app unusable without a mouse.
+  */
+  :focus-visible {
+    @apply outline-none ring-2 ring-ink ring-offset-2;
+    --tw-ring-offset-color: var(--canvas);
+  }
+
+  ::selection {
+    background: var(--lime);
+    color: var(--ink);
+  }
+
+  /* Scrollbars that belong to the theme instead of to the OS. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--ink-subtle);
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-corner,
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  /* Respect the OS setting. Motion is decoration here; nothing depends on it. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-surface border border-line rounded-2xl;
+  }
+
+  .card-interactive {
+    @apply card transition-[border-color,box-shadow] duration-150 hover:border-line-strong hover:shadow-raised;
+  }
+
+  .input {
+    @apply w-full bg-surface border border-line rounded-xl px-3.5 py-2.5 text-sm
+           text-ink placeholder:text-ink-subtle transition-colors
+           focus:outline-none focus:border-ink
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  /* The mono micro-label: the one place letter-spacing goes positive. */
+  .label {
+    @apply block font-mono text-2xs uppercase tracking-widest text-ink-subtle mb-1.5;
+  }
+
+  /*
+    The default size is baked in so a bare `className="btn-primary"` is still a
+    correctly-sized button. `<Button size="sm">` adds its own h-/px- utilities, and
+    utilities beat the components layer, so the override works without `!important`.
+  */
+  .btn {
+    @apply inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full
+           px-4 text-sm font-semibold transition-[opacity,background-color,border-color] duration-100
+           disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply btn bg-ink text-canvas hover:bg-brand-hover;
+  }
+
+  .btn-secondary {
+    @apply btn border border-line-strong text-ink hover:bg-surface-hover;
+  }
+
+  .btn-ghost {
+    @apply btn text-ink-muted hover:text-ink hover:bg-surface-hover;
+  }
+
+  .btn-danger {
+    @apply btn bg-critical text-white hover:opacity-90;
+  }
+
+  /* A loading placeholder shaped like the thing it is replacing. */
+  .skeleton {
+    @apply rounded-lg;
+    background: var(--skeleton);
+    background-size: 200% 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
+
+  /* Keyboard hints in menus and the palette. */
+  .kbd {
+    @apply inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded border
+           border-line bg-surface-sunken px-1.5 font-mono text-[10px] text-ink-subtle;
+  }
+
+  /* `01 ── CAPABILITIES`, in mono. */
+  .eyebrow {
+    @apply flex items-center gap-3 font-mono text-xs uppercase tracking-widest text-ink-subtle;
+  }
+
+  /* A chip: the accent tint, mono, square-ish. */
+  .chip {
+    @apply inline-flex items-center gap-2 rounded-md px-3 py-1.5 font-mono text-xs uppercase tracking-widest text-ink;
+  }
+}
+
+@layer utilities {
+  /*
+    The type scale. Bricolage Grotesque, sentence case, tight. Each step is fluid below
+    640px and fixed at two breakpoints above, so a headline written for desktop does not
+    arrive at 60px on a 360px phone.
+  */
+  .font-display {
+    font-family: theme('fontFamily.display');
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
+
+  /* One per page. The page's whole argument, in a sentence. */
+  .h-hero {
+    font-family: theme('fontFamily.display');
+    font-weight: 500;
+    letter-spacing: -0.04em;
+    font-size: clamp(2.75rem, 12vw, 5rem);
+    line-height: 0.98;
+    text-wrap: balance;
+  }
+  @media (min-width: 640px) {
+    .h-hero {
+      font-size: 80px;
+    }
+  }
+  @media (min-width: 1024px) {
+    .h-hero {
+      font-size: 104px;
+    }
+  }
+
+  .h-section {
+    font-family: theme('fontFamily.display');
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    font-size: clamp(2rem, 8vw, 3rem);
+    line-height: 1;
+    text-wrap: balance;
+  }
+  @media (min-width: 640px) {
+    .h-section {
+      font-size: 48px;
+    }
+  }
+  @media (min-width: 1024px) {
+    .h-section {
+      font-size: 64px;
+    }
+  }
+
+  .h-sub {
+    font-family: theme('fontFamily.display');
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    font-size: clamp(1.375rem, 3vw + 0.5rem, 1.75rem);
+    line-height: 1.1;
+  }
+  @media (min-width: 640px) {
+    .h-sub {
+      font-size: 28px;
+    }
+  }
+  @media (min-width: 1024px) {
+    .h-sub {
+      font-size: 30px;
+    }
+  }
+
+  /* The lyrical line. Once per screen. */
+  .serif-italic {
+    font-family: theme('fontFamily.serif');
+    font-style: italic;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+
+  .p-lead {
+    font-size: clamp(1.0625rem, 0.625vw + 0.875rem, 1.125rem);
+    line-height: 1.5;
+  }
+  @media (min-width: 640px) {
+    .p-lead {
+      font-size: 19px;
+    }
+  }
+  @media (min-width: 1024px) {
+    .p-lead {
+      font-size: 20px;
+    }
+  }
+
+  .p-body {
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  @media (min-width: 1024px) {
+    .p-body {
+      font-size: 17px;
+    }
+  }
+
+  /* A faint graph-paper grid, for section backdrops. */
+  .grid-bg {
+    background-image:
+      linear-gradient(to right, var(--grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+    background-size: 44px 44px;
+  }
+
+  /* The two product-card washes from the homepage. */
+  .wash-lime {
+    background: linear-gradient(160deg, #d9ff6a 0%, #b9ea3c 60%, #9fd8ff 130%);
+  }
+  .wash-peri {
+    background: linear-gradient(160deg, #d6d9ff 0%, #c6c9ff 55%, #ffb08a 140%);
+  }
+
+  /* Fades the bottom of a scroll region so cut-off content reads as "more below". */
+  .mask-fade-b {
+    mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent);
+  }
+}
+
+/* React Flow paints its own chrome; point it at the theme. */
+.react-flow__attribution {
+  display: none;
+}
+
+/* The edge into a working step: a dashed line that moves toward it. */
+@keyframes dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}

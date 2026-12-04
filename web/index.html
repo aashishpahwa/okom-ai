@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Okom by Koso. Cold outreach that builds itself: write one sentence, Okom finds the people, reads up on each one, writes every email and works the replies. You approve. Closed beta."
+    />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#0f1f1a" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:title" content="Okom by Koso | Outreach that builds itself" />
+    <meta
+      property="og:description"
+      content="Write one sentence. Okom finds the people, reads up on each one, writes every email and works the replies. You approve. Closed beta."
+    />
+    <meta property="og:type" content="website" />
+    <!-- og:image must be absolute, and okom.ai is the only deployment, so the host is
+         written out rather than threaded through a VITE_ build arg. -->
+    <meta property="og:url" content="https://okom.ai/" />
+    <meta property="og:image" content="https://okom.ai/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://okom.ai/og.png" />
+    <title>Okom by Koso | Outreach that builds itself</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Paint the paper before any CSS arrives, so a slow connection never shows a white flash. -->
+    <style>
+      html {
+        background: #f5f2ea;
+        color: #0f1f1a;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

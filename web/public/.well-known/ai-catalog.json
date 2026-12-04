@@ -1,0 +1,44 @@
+{
+  "specVersion": "0.1.0",
+  "host": {
+    "name": "Okom by Koso",
+    "url": "https://okom.ai"
+  },
+  "entries": [
+    {
+      "urn": "urn:air:okom.ai:mcp:okom",
+      "displayName": "Okom MCP server",
+      "type": "application/json",
+      "url": "https://okom.ai/.well-known/mcp/server-card.json",
+      "representativeQueries": [
+        "Start a cold outreach campaign for seed-stage founders in the UK",
+        "Find and verify email addresses for a list of companies",
+        "Check the reply activity and drafts waiting for approval on my campaign",
+        "How many credits does my workspace have left",
+        "Pause my running campaign"
+      ]
+    },
+    {
+      "urn": "urn:air:okom.ai:doc:auth",
+      "displayName": "Okom agent authentication guide",
+      "type": "text/markdown",
+      "url": "https://okom.ai/auth.md",
+      "representativeQueries": [
+        "How does an agent authenticate to Okom",
+        "What OAuth scopes does Okom support",
+        "How do I register an MCP client with Okom"
+      ]
+    },
+    {
+      "urn": "urn:air:okom.ai:doc:homepage",
+      "displayName": "Okom product overview",
+      "type": "text/markdown",
+      "url": "https://okom.ai/index.md",
+      "representativeQueries": [
+        "What does Okom do",
+        "How does Okom's cold outreach agent swarm work",
+        "How do I request access to Okom's closed beta"
+      ]
+    }
+  ]
+}

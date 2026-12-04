@@ -1,0 +1,11 @@
+{
+  "artboards": [
+    { "file": "Main.dc.html", "title": "Homepage · desktop", "x": 0, "y": 0, "w": 1440, "h": 3560, "expand": "fit" },
+    { "file": "Mobile.dc.html", "title": "Homepage · phone", "x": 1560, "y": 0, "w": 390, "h": 1560 },
+    { "file": "PixelEditorial.dc.html", "title": "Direction B · pixel editorial (sketch)", "x": 1560, "y": 1760, "w": 1440, "h": 900 }
+  ],
+  "annotations": [
+    { "id": "direction-note", "x": 1560, "y": 1660, "w": 420, "text": "Main = the direction I'd build: warm cream sheet over a tilted collage of the product's own screens, geometric sans + italic serif, lime and periwinkle accents.\n\nDirection B below leans harder into the Vogue Business reference: pixel clusters, huge lowercase headline, mono label. Sketch only." }
+  ],
+  "launch": { "view": "canvas" }
+}

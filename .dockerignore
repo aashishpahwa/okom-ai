@@ -1,0 +1,13 @@
+.venv/
+web/node_modules/
+web/dist/
+**/__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.git/
+# Never let a local .env into an image. Runtime config comes from the environment.
+.env
+.env.*
+!.env.example

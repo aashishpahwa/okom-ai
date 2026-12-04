@@ -1,0 +1,262 @@
+name: Deploy pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Immutable sha- tag, or auto for the latest commit on main
+        required: true
+        default: auto
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: okom-pilot-deploy
+  cancel-in-progress: false
+
+env:
+  DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+  DEPLOY_DIR: /opt/okom-pilot
+  BACKUP_DIR: /opt/okom-pilot/backups/github-${{ github.run_id }}-${{ github.run_attempt }}
+  # The address the pilot actually answers on. It is the Traefik Host rule on the VPS
+  # (PUBLIC_HOST in /opt/okom-pilot/.env), so changing the domain there means changing it
+  # here too, or this job deploys correctly and then fails its own smoke test.
+  PUBLIC_URL: https://okom.ai
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configure and verify SSH
+        id: target
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_SSH_KEY"
+          test -n "$DEPLOY_KNOWN_HOSTS"
+
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/okom-deploy-key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/okom-known-hosts"
+          cat > "$RUNNER_TEMP/okom-ssh-config" <<EOF
+          Host okom-pilot
+            HostName ${DEPLOY_HOST}
+            User root
+            IdentityFile ${RUNNER_TEMP}/okom-deploy-key
+            UserKnownHostsFile ${RUNNER_TEMP}/okom-known-hosts
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            BatchMode yes
+          EOF
+
+          ssh -F "$RUNNER_TEMP/okom-ssh-config" okom-pilot \
+            "test -f '${DEPLOY_DIR}/docker-compose.pilot.yml' && test -f '${DEPLOY_DIR}/.env'"
+
+          image_tag="$REQUESTED_IMAGE_TAG"
+          if [ "$image_tag" = auto ]; then
+            main_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+            image_tag="sha-${main_sha:0:7}"
+          fi
+          if [[ ! "$image_tag" =~ ^sha-[0-9a-f]{7}$ ]]; then
+            echo "image_tag must be auto or an immutable seven-character sha- tag" >&2
+            exit 1
+          fi
+          echo "image_tag=$image_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Back up pilot configuration
+        run: |
+          set -euo pipefail
+          ssh -F "$RUNNER_TEMP/okom-ssh-config" okom-pilot \
+            bash -s -- "$DEPLOY_DIR" "$BACKUP_DIR" <<'REMOTE'
+          set -euo pipefail
+          deploy_dir="$1"
+          backup_dir="$2"
+          staging_dir="${backup_dir}.tmp"
+          test ! -e "$backup_dir"
+          test ! -e "$staging_dir"
+          install -d -m 700 "$staging_dir"
+          cp --preserve=mode,ownership,timestamps \
+            "$deploy_dir/docker-compose.pilot.yml" "$staging_dir/docker-compose.pilot.yml"
+          cp --preserve=mode,ownership,timestamps "$deploy_dir/.env" "$staging_dir/.env"
+          mv "$staging_dir" "$backup_dir"
+          REMOTE
+
+      - name: Sync compose file
+        # The compose file on the box is the one in this checkout, so a change to the
+        # services (a new router, a new environment variable) ships with the code that
+        # needs it. It was backed up in the previous step; `config -q` proves the .env on
+        # the box still satisfies it before anything is pulled or recreated.
+        run: |
+          set -euo pipefail
+          scp -F "$RUNNER_TEMP/okom-ssh-config" deploy/docker-compose.pilot.yml             "okom-pilot:$DEPLOY_DIR/docker-compose.pilot.yml.next"
+          ssh -F "$RUNNER_TEMP/okom-ssh-config" okom-pilot             bash -s -- "$DEPLOY_DIR" <<'REMOTE'
+          set -euo pipefail
+          cd "$1"
+          mv docker-compose.pilot.yml.next docker-compose.pilot.yml
+          docker compose -p okom-pilot -f docker-compose.pilot.yml config -q
+          REMOTE
+
+      - name: Select release images
+        env:
+          IMAGE_TAG: ${{ steps.target.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          # Non-secret settings the repo owns ride along as KEY=VALUE arguments.
+          mapfile -t settings < <(grep -Ev '^\s*(#|$)' deploy/pilot.settings.env)
+          ssh -F "$RUNNER_TEMP/okom-ssh-config" okom-pilot \
+            python3 - "$DEPLOY_DIR/.env" "$IMAGE_TAG" "${settings[@]}" <<'PYTHON'
+          import os
+          import stat
+          import sys
+          from pathlib import Path
+
+          env_path = Path(sys.argv[1])
+          image_tag = sys.argv[2]
+          replacements = {
+              "API_IMAGE": f"ghcr.io/aashishpahwa/okom-api:{image_tag}",
+              "WEB_IMAGE": f"ghcr.io/aashishpahwa/okom-web:{image_tag}",
+              "MIGRATE_IMAGE": f"ghcr.io/aashishpahwa/okom-migrate:{image_tag}",
+          }
+          for setting in sys.argv[3:]:
+              key, separator, value = setting.partition("=")
+              if not separator or not key.isidentifier():
+                  raise SystemExit(f"bad pilot setting {setting!r}")
+              replacements[key] = value
+
+          metadata = env_path.stat()
+          lines = env_path.read_text(encoding="utf-8").splitlines()
+          seen = set()
+          updated = []
+          for line in lines:
+              key, separator, _value = line.partition("=")
+              if separator and key in replacements:
+                  if key in seen:
+                      raise SystemExit(f"duplicate {key} entry in .env")
+                  updated.append(f"{key}={replacements[key]}")
+                  seen.add(key)
+              else:
+                  updated.append(line)
+          for key, value in replacements.items():
+              if key not in seen:
+                  updated.append(f"{key}={value}")
+
+          temporary = env_path.with_name(f".env.github-{os.getpid()}")
+          try:
+              temporary.write_text("\n".join(updated) + "\n", encoding="utf-8")
+              os.chmod(temporary, stat.S_IMODE(metadata.st_mode))
+              os.chown(temporary, metadata.st_uid, metadata.st_gid)
+              os.replace(temporary, env_path)
+          finally:
+              temporary.unlink(missing_ok=True)
+          PYTHON
+
+      - name: Pull release images
+        env:
+          IMAGE_TAG: ${{ steps.target.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          ssh -F "$RUNNER_TEMP/okom-ssh-config" okom-pilot \
+            bash -s -- "$IMAGE_TAG" <<'REMOTE'
+          set -euo pipefail
+          image_tag="$1"
+          docker pull "ghcr.io/aashishpahwa/okom-api:${image_tag}"
+          docker pull "ghcr.io/aashishpahwa/okom-web:${image_tag}"
+          docker pull "ghcr.io/aashishpahwa/okom-migrate:${image_tag}"
+          REMOTE
+
+      - name: Run migrations
+        run: |
+          set -euo pipefail
+          ssh -F "$RUNNER_TEMP/okom-ssh-config" okom-pilot \
+            bash -s -- "$DEPLOY_DIR" <<'REMOTE'
+          set -euo pipefail
+          cd "$1"
+          docker compose -p okom-pilot -f docker-compose.pilot.yml \
+            --profile migrate run --rm --no-deps migrate
+          REMOTE
+
+      - name: Recreate application services
+        run: |
+          set -euo pipefail
+          ssh -F "$RUNNER_TEMP/okom-ssh-config" okom-pilot \
+            bash -s -- "$DEPLOY_DIR" <<'REMOTE'
+          set -euo pipefail
+          cd "$1"
+          docker compose -p okom-pilot -f docker-compose.pilot.yml \
+            up -d --no-deps --no-build --force-recreate api worker web
+
+          deadline=$((SECONDS + 120))
+          while true; do
+            api_state="$(docker inspect --format '{{.State.Status}}' okom-pilot-api-1)"
+            api_health="$(docker inspect --format '{{.State.Health.Status}}' okom-pilot-api-1)"
+            worker_state="$(docker inspect --format '{{.State.Status}}' okom-pilot-worker-1)"
+            web_state="$(docker inspect --format '{{.State.Status}}' okom-pilot-web-1)"
+            if [ "$api_state" = running ] && [ "$api_health" = healthy ] \
+              && [ "$worker_state" = running ] && [ "$web_state" = running ]; then
+              echo "application containers are ready"
+              break
+            fi
+            if (( SECONDS >= deadline )); then
+              echo "application containers did not become ready within 120 seconds" >&2
+              docker inspect --format \
+                '{{.Name}} state={{.State.Status}} health={{.State.Health.Status}}' \
+                okom-pilot-api-1
+              docker inspect --format '{{.Name}} state={{.State.Status}}' \
+                okom-pilot-worker-1 okom-pilot-web-1
+              exit 1
+            fi
+            sleep 2
+          done
+          REMOTE
+
+      - name: Verify public endpoints
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_deployment.py \
+            --base-url "$PUBLIC_URL" \
+            --timeout 120 \
+            --interval 2 \
+            --request-timeout 10
+
+      - name: Report deployed images
+        env:
+          IMAGE_TAG: ${{ steps.target.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          echo "deployed tag: $IMAGE_TAG"
+          ssh -F "$RUNNER_TEMP/okom-ssh-config" okom-pilot \
+            bash -s <<'REMOTE'
+          docker inspect --format \
+            '{{.Name}} tag={{.Config.Image}} digest={{.Image}}' \
+            okom-pilot-api-1 okom-pilot-worker-1 okom-pilot-web-1
+          REMOTE
+
+      - name: Print revert command on failure
+        if: ${{ failure() }}
+        run: |
+          cat <<EOF
+          Deployment failed. Revert was NOT run. Exact revert command:
+
+          ssh root@${DEPLOY_HOST} <<'REMOTE'
+          set -euo pipefail
+          cd ${DEPLOY_DIR}
+          cp --preserve=mode,ownership,timestamps \
+            ${BACKUP_DIR}/docker-compose.pilot.yml docker-compose.pilot.yml
+          cp --preserve=mode,ownership,timestamps ${BACKUP_DIR}/.env .env
+          docker compose -p okom-pilot -f docker-compose.pilot.yml config --quiet
+          docker compose -p okom-pilot -f docker-compose.pilot.yml \
+            up -d --no-deps --no-build --force-recreate api worker web
+          REMOTE
+          EOF

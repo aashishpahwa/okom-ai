@@ -1,0 +1,28 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://okom.ai/mcp",
+      "service-desc": [
+        { "href": "https://okom.ai/.well-known/mcp/server-card.json", "type": "application/json" }
+      ],
+      "service-doc": [
+        { "href": "https://okom.ai/auth.md", "type": "text/markdown" }
+      ],
+      "status": [
+        { "href": "https://okom.ai/api/health", "type": "application/json" }
+      ],
+      "author": [
+        { "href": "https://okom.ai/", "type": "text/html" }
+      ]
+    },
+    {
+      "anchor": "https://okom.ai/oauth/authorize",
+      "service-desc": [
+        { "href": "https://okom.ai/.well-known/oauth-authorization-server", "type": "application/json" }
+      ],
+      "service-doc": [
+        { "href": "https://okom.ai/auth.md", "type": "text/markdown" }
+      ]
+    }
+  ]
+}

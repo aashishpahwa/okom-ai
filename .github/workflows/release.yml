@@ -1,0 +1,123 @@
+# Build and publish the runtime images.
+#
+# Exists so the VPS never needs the source. Hostinger's Docker Manager fetches a compose
+# file and nothing else, so a compose that says `build:` cannot work there; it has to say
+# `image:` and pull from a registry. This is what fills that registry.
+#
+# Packages inherit the repository's visibility, so for a private repo these are private
+# images and the VPS needs `docker login ghcr.io` once. See docs/DEPLOY.md.
+
+name: Release images
+
+on:
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  # Reuse the full CI suite at this release's SHA, including manual and tag releases.
+  # Both workflows check out the caller's commit; no mutable main lookup is involved.
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  images:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    strategy:
+      # The migrate image is a trailing step on the okom-api leg, so a failing okom-web leg
+      # would cancel okom-api mid-flight and publish an API tag with no matching migrate
+      # tag. Let each leg finish; a partial release is worse than a slow one.
+      fail-fast: false
+      matrix:
+        include:
+          - name: okom-api
+            context: .
+            dockerfile: Dockerfile
+          - name: okom-web
+            context: ./web
+            dockerfile: web/Dockerfile
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Lowercase: GHCR rejects uppercase in a repository path, and github.repository_owner
+      # preserves whatever casing the account uses.
+      - name: Resolve image name
+        id: image
+        run: echo "ref=${REGISTRY}/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ steps.image.outputs.ref }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=sha,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - uses: docker/build-push-action@v6
+        id: build
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Vite inlines these at build time, so they are baked here rather than supplied
+          # to the container. Neither is a secret: VITE_API_URL is deliberately *relative*
+          # so one image works on any hostname, and the auth URL is a public endpoint.
+          build-args: |
+            VITE_API_URL=/api
+            VITE_BETTER_AUTH_URL=${{ vars.BETTER_AUTH_URL }}
+
+      # The migration runner must be built after the API image is available because its
+      # Dockerfile extends that exact backend image with the PostgreSQL client. Keep this
+      # on the API matrix leg so it cannot race the API push and does not need a third
+      # runner. Pinning by digest also guarantees the two images contain identical code.
+      - name: Resolve migrate image name
+        if: matrix.name == 'okom-api'
+        id: migrate-image
+        run: echo "ref=${REGISTRY}/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/okom-migrate" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/metadata-action@v5
+        if: matrix.name == 'okom-api'
+        id: migrate-meta
+        with:
+          images: ${{ steps.migrate-image.outputs.ref }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=sha,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push migrate image
+        if: matrix.name == 'okom-api'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.migrate
+          push: true
+          tags: ${{ steps.migrate-meta.outputs.tags }}
+          labels: ${{ steps.migrate-meta.outputs.labels }}
+          cache-from: type=gha,scope=okom-migrate
+          cache-to: type=gha,mode=max,scope=okom-migrate
+          build-args: |
+            BACKEND_IMAGE=${{ steps.image.outputs.ref }}@${{ steps.build.outputs.digest }}

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://modelcontextprotocol.io/schemas/server-card/2026-01-01.json",
+  "serverInfo": {
+    "name": "okom",
+    "title": "Okom",
+    "version": "1.0.0"
+  },
+  "description": "Okom runs cold outreach campaigns: it finds companies that match a brief, finds and verifies the right person at each, writes every email for that one person, sends inside the customer's mailbox limits, and answers replies.",
+  "websiteUrl": "https://okom.ai",
+  "transport": {
+    "type": "streamable-http",
+    "url": "https://okom.ai/mcp"
+  },
+  "auth": {
+    "type": "oauth2.1",
+    "authorizationServer": "https://okom.ai/.well-known/oauth-authorization-server",
+    "protectedResource": "https://okom.ai/.well-known/oauth-protected-resource",
+    "authMd": "https://okom.ai/auth.md",
+    "scopes": {
+      "okom:read": "Read campaigns, leads, replies, stats and credits. Never spends.",
+      "okom:write": "Everything okom:read can, plus create and edit campaigns, run research and spend credits. Never sends mail.",
+      "okom:send": "Everything above, plus start sending and restart a sequence."
+    }
+  },
+  "capabilities": {
+    "tools": true,
+    "resources": true,
+    "prompts": false,
+    "logging": false
+  },
+  "documentationUrl": "https://okom.ai/#agents"
+}

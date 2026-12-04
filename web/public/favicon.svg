@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Okom">
+  <!--
+    The square reduction of the pill: the "o" of the wordmark and its full stop, cream and
+    lime on ink. The letterform is geometry, not type, because a favicon is painted before
+    any webfont arrives. Palette is hard-coded for the same reason: an SVG file served from
+    /public cannot see the tokens in index.css.
+  -->
+  <rect width="64" height="64" rx="15" fill="#0f1f1a"/>
+  <circle cx="25.5" cy="32" r="12" fill="none" stroke="#f5f2ea" stroke-width="7.5"/>
+  <circle cx="49.5" cy="43.25" r="4.5" fill="#c9f558"/>
+</svg>
