@@ -87,7 +87,7 @@ export WORKER_DATABASE_URL='postgresql://...(no -pooler).../neondb?sslmode=requi
 # Generate once and back it up. Rotating it orphans every stored mailbox credential.
 export ENCRYPTION_KEY="$(python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
 
-export BETTER_AUTH_URL=https://ep-orange-haze-a6uuckff.neonauth.us-west-2.aws.neon.tech/neondb/auth
+export BETTER_AUTH_URL=https://<your-neon-auth-endpoint>/neondb/auth
 export BETTER_AUTH_JWKS_PATH=/.well-known/jwks.json
 
 export LLM_PROVIDER=openai

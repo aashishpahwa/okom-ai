@@ -149,9 +149,9 @@ Already provisioned on this project — email/password sign-up is enabled and lo
 trusted origin, so the browser flow works without extra setup.
 
 ```
-BETTER_AUTH_URL=https://ep-orange-haze-a6uuckff.neonauth.us-west-2.aws.neon.tech/neondb/auth
+BETTER_AUTH_URL=https://<your-neon-auth-endpoint>/neondb/auth
 BETTER_AUTH_JWKS_PATH=/.well-known/jwks.json
-VITE_BETTER_AUTH_URL=https://ep-orange-haze-a6uuckff.neonauth.us-west-2.aws.neon.tech/neondb/auth
+VITE_BETTER_AUTH_URL=https://<your-neon-auth-endpoint>/neondb/auth
 VITE_API_URL=http://localhost:8000
 ```
 
